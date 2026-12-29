@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 )
@@ -79,10 +78,10 @@ var (
 const pricingURL = "https://livetennisapi.com/#pricing"
 
 // tierRequirements maps a path fragment to the lowest tier that unlocks it.
-// The API answers a tier wall with a bare {"error":"upgrade_required"} and
-// does not say which tier is needed, so the client infers it from the endpoint
-// it called. First match wins, so the more specific markers sit above the
-// broad "/history" one. Kept aligned with the Python and JS clients.
+// It is the last fallback for [APIError.RequiredTier]: the API names the plan
+// in the 403 body's "upgrade_tier" field, and that answer wins. First match
+// wins here, so the more specific markers sit above the broad "/history" one.
+// Kept aligned with the Python and JS clients.
 var tierRequirements = []struct {
 	marker string
 	tier   Tier
@@ -93,29 +92,35 @@ var tierRequirements = []struct {
 	{"/charting", TierUltra},
 	{"/ws-token", TierUltra},
 	{"/webhooks", TierUltra},
-	{"/events", TierPro},
-	{"/markets", TierPro},
-	{"/history/packages", TierPro},
+	{"/events", TierUltra},
+	{"/markets", TierUltra},
+	{"/prices", TierUltra},
+	{"/rankings", TierUltra},
+	{"/stats", TierUltra},
+	{"/packages", TierUltra},
 	{"/h2h", TierBasic},
 	{"/history", TierBasic},
 }
 
 // requiredTierFor infers the tier an endpoint needs, or "" when the endpoint
 // is on the FREE floor and a 403 therefore has no obvious upgrade to name.
-// The query matters only for /rankings, whose two modes are gated apart:
-// the rank-ordered listing is PRO, per-player as-of records (?player=) are
-// ULTRA.
-func requiredTierFor(path string, query url.Values) Tier {
-	if strings.Contains(path, "/rankings") {
-		if len(query["player"]) > 0 {
-			return TierUltra
-		}
-		return TierPro
-	}
+// Both /rankings modes, the listing and per-player records, are ULTRA.
+func requiredTierFor(path string) Tier {
 	for _, req := range tierRequirements {
 		if strings.Contains(path, req.marker) {
 			return req.tier
 		}
+	}
+	return ""
+}
+
+// tierFromBody reads the plan a 403 body names in its "upgrade_tier" field.
+// The value is trimmed and upper-cased. Anything but the four tiers reads as
+// no plan named.
+func tierFromBody(raw string) Tier {
+	switch t := Tier(strings.ToUpper(strings.TrimSpace(raw))); t {
+	case TierFree, TierBasic, TierPro, TierUltra:
+		return t
 	}
 	return ""
 }
@@ -171,10 +176,17 @@ type APIError struct {
 	// every other error.
 	RetryAt time.Time
 
-	// RequiredTier is the lowest tier that unlocks the endpoint, inferred from
-	// the path on a 403. Empty on every other status, and on a 403 from an
-	// endpoint that needs no upgrade.
+	// RequiredTier is the lowest tier that unlocks the endpoint, on a 403. It
+	// is [APIError.UpgradeTier] when the API named a plan, and otherwise
+	// inferred from the path. Empty on every other status, and on a 403 from
+	// an endpoint that needs no upgrade.
 	RequiredTier Tier
+
+	// UpgradeTier is the plan the API named in the 403 body's "upgrade_tier"
+	// field, upper-cased. Empty when the body named none, or named a value
+	// that is not one of the four tiers. The error message names a plan only
+	// when this is set.
+	UpgradeTier Tier
 
 	// URL is the request URL, with the API key never included (the key travels
 	// in a header, not the query string).
@@ -208,8 +220,11 @@ func (e *APIError) Error() string {
 	if e.URL != "" {
 		fmt.Fprintf(&b, " (%s)", e.URL)
 	}
-	if e.RequiredTier != "" {
-		fmt.Fprintf(&b, ": this endpoint requires the %s tier, see %s", e.RequiredTier, pricingURL)
+	switch {
+	case e.UpgradeTier != "":
+		fmt.Fprintf(&b, ": this endpoint requires the %s tier, see %s", e.UpgradeTier, pricingURL)
+	case e.RequiredTier != "":
+		fmt.Fprintf(&b, ": this endpoint requires a higher plan, see %s", pricingURL)
 	}
 	if len(e.AllowedValues) > 0 {
 		fmt.Fprintf(&b, ": allowed values are %s", strings.Join(e.AllowedValues, ", "))

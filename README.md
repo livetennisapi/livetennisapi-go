@@ -129,13 +129,13 @@ Every method takes a `context.Context` first and returns a typed value and an er
 | `GetArchiveMatch` | `/history/archive/matches/{id}` | BASIC² |
 | `ListArchivePlayers` | `/history/archive/players` | BASIC² |
 | `GetArchiveCareer` | `/history/archive/career` | BASIC² |
-| `ListMatchEvents` | `/matches/{id}/events` | PRO |
-| `ListMarkets` | `/markets` | PRO |
-| `GetMarketPrices` | `/markets/{id}/prices` | PRO |
-| `ListMatchPrices` | `/matches/{id}/prices` | PRO |
-| `ListHistoryPackages` | `/history/packages` | PRO³ |
-| `GetHistoryPackage` / `DownloadHistoryPackage` | `/history/packages/{period}` | PRO³ |
-| `ListRankings` | `/rankings` | PRO / ULTRA⁴ |
+| `ListMatchEvents` | `/matches/{id}/events` | ULTRA⁶ |
+| `ListMarkets` | `/markets` | ULTRA⁶ |
+| `GetMarketPrices` | `/markets/{id}/prices` | ULTRA⁶ |
+| `ListMatchPrices` | `/matches/{id}/prices` | ULTRA⁶ |
+| `ListHistoryPackages` | `/history/packages` | ULTRA³ ⁶ |
+| `GetHistoryPackage` / `DownloadHistoryPackage` | `/history/packages/{period}` | ULTRA³ ⁶ |
+| `ListRankings` | `/rankings` | ULTRA⁴ ⁶ |
 | `GetMatchAnalysis` | `/matches/{id}/analysis` | ULTRA |
 | `GetMatchStatistics` | `/matches/{id}/statistics` | ULTRA |
 | `ListRallyMatches` | `/rally/matches` | ULTRA |
@@ -156,13 +156,13 @@ match stays FREE.
 ² BASIC, **or any History plan** — a History grant unlocks these even on a
 FREE core key.
 
-³ The tape kind's floor. `PackageRally` and `PackageRankings` kinds, and the
-`Year` archive listing, need ULTRA (or the matching History product).
+³ A package subscription also opens the tape kind. `PackageRally` and
+`PackageRankings` kinds, and the `Year` archive listing, need ULTRA (or the
+matching History product).
 
-⁴ `/rankings` has two modes gated apart: the rank-ordered **listing** (one
-system, no player ids) is **PRO**; **per-player** point-in-time records
-(`Player` ids, up to 50) are **ULTRA**. The client infers the right tier on a
-403 from which mode you called.
+⁴ `/rankings` has two modes, and both are **ULTRA**: the rank-ordered
+**listing** (one system, no player ids) and **per-player** point-in-time
+records (`Player` ids, up to 50).
 
 ⁵ **Direct keys only** — a marketplace key is refused with a 403 carrying
 code `direct_key_required`. Up to 3 webhooks per key: the 4th registration is
@@ -170,7 +170,9 @@ code `direct_key_required`. Up to 3 webhooks per key: the 4th registration is
 registration. Webhook mutations are never retried automatically — a timed-out
 POST may still have been applied.
 
-`GetMatch` additionally embeds `Market` from PRO and `Analysis` from ULTRA, and
+⁶ A Pro subscription that was active when the change took effect on 30 December 2026 keeps these while it runs.
+
+`GetMatch` also embeds `Market` and `Analysis` from ULTRA, and
 `GetMatchScore` populates `WinProbabilityP1` and `Danger` on ULTRA.
 
 This is the API's **complete public surface** — every path in the OpenAPI
@@ -221,9 +223,9 @@ An ambiguous name fragment is refused with the candidates on
 ## Rankings
 
 `ListRankings` is the point-in-time answer — every other ranking field in the
-API is the player's *current* value joined at read time. The listing mode
-(PRO) returns the full published table for one system; the per-player mode
-(ULTRA) returns as-of records for up to 50 ids:
+API is the player's *current* value joined at read time. Both modes are ULTRA.
+The listing mode returns the full published table for one system. The
+per-player mode returns as-of records for up to 50 ids:
 
 ```go
 page, err := client.ListRankings(ctx, livetennisapi.RankingsParams{
@@ -290,7 +292,9 @@ The concrete `*APIError` carries `StatusCode`, `Code`, `Message`, `Detail`,
 `RequiredTier`, the raw `Body`, the `RateLimit` budget observed on that
 response, and — where the response provided them — `AllowedValues`,
 `Candidates` (ambiguous names), `Scope`/`LimitPerDay`/`ResetsAt` (daily 429)
-and `RetryAt` (abuse throttle):
+and `RetryAt` (abuse throttle). On a 403, `UpgradeTier` is the plan the API
+named in its `upgrade_tier` field. `RequiredTier` is that plan, or the
+endpoint's known floor when the API named none:
 
 ```go
 var apiErr *livetennisapi.APIError
@@ -310,8 +314,9 @@ if errors.As(err, &apiErr) {
 | PRO | 300 | 10,000 | $29.99/mo |
 | ULTRA | 600 | 500,000 | $99.99/mo |
 
-At 100/day, poll no faster than every **15 minutes** on a FREE key. An
-always-on dashboard should run on BASIC or above.
+At 100/day, poll no faster than every **15 minutes** on a FREE key. Faster
+polling needs a paid plan. Live scores pushed to a site or app are an ULTRA
+use. PRO is the BASIC data with 10,000 calls a day and 300 a minute.
 
 The API reports `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`
 and `Retry-After` on every response. `RateLimit.Reset` is an absolute instant,
@@ -400,7 +405,7 @@ gofmt -l .
 ```
 
 Tests never touch the network. `testdata/` holds responses recorded verbatim from
-the production API; `testdata/synthetic/` holds hand-written PRO and ULTRA payloads
+the production API; `testdata/synthetic/` holds hand-written BASIC and ULTRA payloads
 that a FREE key cannot reach. See [testdata/README.md](testdata/README.md).
 
 ## Related

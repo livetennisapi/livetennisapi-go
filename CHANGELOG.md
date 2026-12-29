@@ -5,6 +5,26 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-30
+
+### Changed
+- Match events, market prices, the rankings listing, player statistics and bulk
+  history packages moved from PRO to ULTRA on 30 December 2026. The path table
+  behind `APIError.RequiredTier` now names ULTRA for them, and `/rankings` is
+  ULTRA in both modes. A Pro subscription that was active when the change took
+  effect keeps these while it runs.
+- PRO is the BASIC data with 10,000 calls a day and 300 a minute. The README
+  and doc comments say so.
+- A 403 names a plan in its message only when the API named one. Otherwise the
+  message asks for a higher plan.
+- The README no longer suggests BASIC for an always-on dashboard. Live scores
+  pushed to a site or app are an ULTRA use.
+
+### Added
+- `APIError.UpgradeTier`: the plan the API names in the 403 body's
+  `upgrade_tier` field. `RequiredTier` takes it first and falls back to the
+  path table only when the body names none.
+
 ## [1.3.1] - 2026-12-11
 
 ### Changed
