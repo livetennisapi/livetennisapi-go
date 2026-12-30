@@ -133,8 +133,9 @@ func TestStatusMapsToSentinel(t *testing.T) {
 	}
 }
 
-// A 403 on a tier-gated endpoint must map to ErrUpgradeRequired and name the
-// tier, because the API's own body says only "upgrade_required".
+// A 403 whose body names no plan still maps to ErrUpgradeRequired. The path
+// table fills RequiredTier, and the message asks for a higher plan. It never
+// names a plan the API did not name.
 func TestUpgradeRequiredNamesTheTier(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -147,25 +148,33 @@ func TestUpgradeRequiredNamesTheTier(t *testing.T) {
 			wantTier: TierUltra,
 		},
 		{
-			name: "events need PRO",
+			name: "events need ULTRA",
 			call: func(ctx context.Context, c *Client) error {
 				_, err := c.ListMatchEvents(ctx, 1, ListParams{})
 				return err
 			},
-			wantTier: TierPro,
+			wantTier: TierUltra,
 		},
 		{
-			name:     "markets need PRO",
+			name:     "markets need ULTRA",
 			call:     func(ctx context.Context, c *Client) error { _, err := c.ListMarkets(ctx, 1); return err },
-			wantTier: TierPro,
+			wantTier: TierUltra,
 		},
 		{
-			name: "market prices need PRO",
+			name: "market prices need ULTRA",
 			call: func(ctx context.Context, c *Client) error {
 				_, err := c.GetMarketPrices(ctx, 1, ListParams{})
 				return err
 			},
-			wantTier: TierPro,
+			wantTier: TierUltra,
+		},
+		{
+			name: "bare match prices need ULTRA",
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ListMatchPrices(ctx, 1, MatchPricesParams{})
+				return err
+			},
+			wantTier: TierUltra,
 		},
 		{
 			name: "history needs BASIC",
@@ -200,24 +209,33 @@ func TestUpgradeRequiredNamesTheTier(t *testing.T) {
 			wantTier: TierBasic,
 		},
 		{
-			name: "history packages need PRO",
+			name: "history packages need ULTRA",
 			call: func(ctx context.Context, c *Client) error {
 				_, err := c.ListHistoryPackages(ctx, HistoryPackagesParams{})
 				return err
 			},
-			wantTier: TierPro,
+			wantTier: TierUltra,
 		},
 		{
-			// The two rankings modes are gated apart: the listing is PRO...
-			name: "rankings listing needs PRO",
+			// The package marker must win over the broad BASIC history one.
+			name: "a package manifest needs ULTRA",
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.GetHistoryPackage(ctx, "2026-07", "")
+				return err
+			},
+			wantTier: TierUltra,
+		},
+		{
+			// Both rankings modes are ULTRA: the listing...
+			name: "rankings listing needs ULTRA",
 			call: func(ctx context.Context, c *Client) error {
 				_, err := c.ListRankings(ctx, RankingsParams{System: []RankingSystem{RankingATP}})
 				return err
 			},
-			wantTier: TierPro,
+			wantTier: TierUltra,
 		},
 		{
-			// ...while per-player as-of records are ULTRA.
+			// ...and per-player as-of records.
 			name: "per-player rankings need ULTRA",
 			call: func(ctx context.Context, c *Client) error {
 				_, err := c.ListRankings(ctx, RankingsParams{Player: []int64{2317}})
@@ -296,10 +314,149 @@ func TestUpgradeRequiredNamesTheTier(t *testing.T) {
 			if apiErr.RequiredTier != tc.wantTier {
 				t.Errorf("RequiredTier = %q, want %q", apiErr.RequiredTier, tc.wantTier)
 			}
-			if tc.wantTier != "" && !strings.Contains(err.Error(), string(tc.wantTier)) {
-				t.Errorf("message %q should name the %s tier", err.Error(), tc.wantTier)
+			if apiErr.UpgradeTier != "" {
+				t.Errorf("UpgradeTier = %q, want empty: the body named no plan", apiErr.UpgradeTier)
+			}
+			msg := err.Error()
+			if tc.wantTier != "" && !strings.HasSuffix(msg, ": this endpoint requires a higher plan, see https://livetennisapi.com/#pricing") {
+				t.Errorf("message %q should ask for a higher plan", msg)
+			}
+			for _, tier := range []Tier{TierBasic, TierPro, TierUltra} {
+				if strings.Contains(msg, string(tier)) {
+					t.Errorf("message %q names %s, but the body named no plan", msg, tier)
+				}
 			}
 		})
+	}
+}
+
+// The API names the plan in the 403 body's "upgrade_tier" field. That answer
+// wins over the path table, in any case and with stray spaces. A value that is
+// not one of the four tiers is ignored, and the path table fills in.
+func TestUpgradeTierFromBody(t *testing.T) {
+	const ultraMsg = ": this endpoint requires the ULTRA tier, see https://livetennisapi.com/#pricing"
+	const higherMsg = ": this endpoint requires a higher plan, see https://livetennisapi.com/#pricing"
+	events := func(ctx context.Context, c *Client) error {
+		_, err := c.ListMatchEvents(ctx, 1, ListParams{})
+		return err
+	}
+	tests := []struct {
+		name        string
+		body        string
+		call        func(context.Context, *Client) error
+		wantUpgrade Tier
+		wantTier    Tier
+		wantSuffix  string
+	}{
+		{
+			name:        "the body names ultra",
+			body:        `{"error":"upgrade_required","upgrade_tier":"ultra"}`,
+			call:        events,
+			wantUpgrade: TierUltra,
+			wantTier:    TierUltra,
+			wantSuffix:  ultraMsg,
+		},
+		{
+			// The whole body the API sends a direct key.
+			name: "the full refusal body",
+			body: `{"error":"upgrade_required","detail":"match events are on the ULTRA tier",` +
+				`"capability":"events","docs":"https://docs.livetennisapi.com","upgrade_channel":"direct",` +
+				`"upgrade_url":"https://livetennisapi.com/subscribe/upgrade","upgrade_tier":"ultra",` +
+				`"upgrade_price_usd_month":99.99}`,
+			call:        events,
+			wantUpgrade: TierUltra,
+			wantTier:    TierUltra,
+			wantSuffix:  ultraMsg,
+		},
+		{
+			name:        "case and spaces do not matter",
+			body:        `{"error":"upgrade_required","upgrade_tier":"  Ultra "}`,
+			call:        events,
+			wantUpgrade: TierUltra,
+			wantTier:    TierUltra,
+			wantSuffix:  ultraMsg,
+		},
+		{
+			// A FREE-floor path has no table entry, so only the body can name it.
+			name: "the body wins over the path table",
+			body: `{"error":"upgrade_required","upgrade_tier":"basic"}`,
+			call: func(ctx context.Context, c *Client) error {
+				_, err := c.ListMatches(ctx, ListMatchesParams{Status: StatusCompleted})
+				return err
+			},
+			wantUpgrade: TierBasic,
+			wantTier:    TierBasic,
+			wantSuffix:  ": this endpoint requires the BASIC tier, see https://livetennisapi.com/#pricing",
+		},
+		{
+			name:       "an unknown plan is ignored",
+			body:       `{"error":"upgrade_required","upgrade_tier":"gold"}`,
+			call:       events,
+			wantTier:   TierUltra,
+			wantSuffix: higherMsg,
+		},
+		{
+			name:       "a plan that is not a string is ignored",
+			body:       `{"error":"upgrade_required","upgrade_tier":4}`,
+			call:       events,
+			wantTier:   TierUltra,
+			wantSuffix: higherMsg,
+		},
+		{
+			name:       "a body that names nothing",
+			body:       `{"error":"upgrade_required"}`,
+			call:       events,
+			wantTier:   TierUltra,
+			wantSuffix: higherMsg,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(tc.body))
+			}), WithMaxRetries(0))
+
+			err := tc.call(t.Context(), client)
+			if !errors.Is(err, ErrUpgradeRequired) {
+				t.Fatalf("error = %v, want ErrUpgradeRequired", err)
+			}
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("error = %v, want an *APIError", err)
+			}
+			if apiErr.UpgradeTier != tc.wantUpgrade {
+				t.Errorf("UpgradeTier = %q, want %q", apiErr.UpgradeTier, tc.wantUpgrade)
+			}
+			if apiErr.RequiredTier != tc.wantTier {
+				t.Errorf("RequiredTier = %q, want %q", apiErr.RequiredTier, tc.wantTier)
+			}
+			if !strings.HasSuffix(err.Error(), tc.wantSuffix) {
+				t.Errorf("message = %q, want it to end with %q", err.Error(), tc.wantSuffix)
+			}
+		})
+	}
+}
+
+// Only a 403 reads the plan. A 429 body may carry upgrade_tier too, and it
+// must not turn a rate limit into a tier wall.
+func TestUpgradeTierOnlyOnForbidden(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":"rate_limited","scope":"day","upgrade_tier":"pro"}`))
+	}), WithMaxRetries(0))
+
+	_, err := client.ListMatches(t.Context(), ListMatchesParams{})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error = %v, want an *APIError", err)
+	}
+	if apiErr.UpgradeTier != "" || apiErr.RequiredTier != "" {
+		t.Errorf("UpgradeTier = %q, RequiredTier = %q, want both empty on a 429", apiErr.UpgradeTier, apiErr.RequiredTier)
+	}
+	if strings.Contains(err.Error(), "#pricing") {
+		t.Errorf("message %q should not point at pricing on a 429", err.Error())
 	}
 }
 

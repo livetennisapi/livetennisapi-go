@@ -32,12 +32,16 @@
 // Access is tiered FREE, BASIC, PRO, ULTRA. FREE covers live and upcoming
 // matches, scores, players, fixtures, the tournament catalogue and your own
 // usage. Historical results — completed matches, per-match tapes, the
-// 1968–2022 archive and head-to-head records — need BASIC. Match events,
-// market prices, bulk history packages and the rankings listing need PRO.
+// 1968–2022 archive and head-to-head records — need BASIC. PRO is the BASIC
+// data with 10,000 calls a day and 300 a minute. Match events, market prices,
+// bulk history packages and the rankings listing need ULTRA since 30 December
+// 2026. A Pro subscription that was active when the change took effect keeps
+// these while it runs.
 // Model analysis, the live model fields ([Score.WinProbabilityP1],
 // [Score.Danger]), in-play statistics, rally and charting data, per-player
-// rankings, the push-feed token and webhooks need ULTRA. Calling above your
-// tier returns 403, which this package surfaces as [ErrUpgradeRequired]:
+// rankings, the push-feed token and webhooks need ULTRA too. Calling above
+// your tier returns 403, which this package surfaces as [ErrUpgradeRequired].
+// The 403 body names the plan, and [APIError.RequiredTier] carries it:
 //
 //	analysis, err := client.GetMatchAnalysis(ctx, matchID)
 //	if errors.Is(err, livetennisapi.ErrUpgradeRequired) {

@@ -316,9 +316,9 @@ type Players struct {
 
 // Match is a tennis match.
 //
-// Market is present from PRO and Analysis from ULTRA. Below those tiers the
-// API omits them entirely, so nil means "not entitled or not available" and
-// never "no market exists".
+// Market and Analysis are present from ULTRA. Below that tier the API omits
+// them entirely, so nil means "not entitled or not available" and never "no
+// market exists".
 type Match struct {
 	// ID is the match's stable identifier.
 	ID int64 `json:"id,omitempty"`
@@ -414,7 +414,7 @@ type Match struct {
 	Tape *TapeInfo `json:"tape,omitempty"`
 
 	// Market is the match-winner market, embedded by [Client.GetMatch] for
-	// PRO and above. nil otherwise.
+	// ULTRA. nil otherwise.
 	Market *Market `json:"market,omitempty"`
 
 	// Analysis is the model analysis, embedded by [Client.GetMatch] for
@@ -454,7 +454,7 @@ type Price struct {
 	Timestamp Time `json:"timestamp,omitzero"`
 }
 
-// Market is a match-winner market. PRO and above.
+// Market is a match-winner market. ULTRA.
 type Market struct {
 	// ID is the market's identifier.
 	ID int64 `json:"id,omitempty"`
@@ -565,7 +565,7 @@ const (
 	EventMomentumRun EventType = "momentum_run"
 )
 
-// Event is something that happened in a match. PRO and above.
+// Event is something that happened in a match. ULTRA.
 type Event struct {
 	// Type is the kind of event.
 	Type EventType `json:"type,omitempty"`
@@ -1619,8 +1619,8 @@ type PackageKind string
 // The package families. The default is tape, so a tape-only client never
 // sees a new kind of row appear.
 const (
-	// PackageTape is the point-by-point match tapes. PRO and above, or a
-	// package subscription.
+	// PackageTape is the point-by-point match tapes. ULTRA, or a package
+	// subscription.
 	PackageTape PackageKind = "tape"
 
 	// PackageRally is the rally-construction packages. ULTRA.

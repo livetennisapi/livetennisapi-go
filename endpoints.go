@@ -135,8 +135,8 @@ func (c *Client) ListMatches(ctx context.Context, params ListMatchesParams) (*Pa
 	return &out, nil
 }
 
-// GetMatch returns one match in full. FREE, with [Match.Market] embedded from
-// PRO and [Match.Analysis] from ULTRA.
+// GetMatch returns one match in full. FREE, with [Match.Market] and
+// [Match.Analysis] embedded from ULTRA.
 func (c *Client) GetMatch(ctx context.Context, matchID int64) (*Match, error) {
 	var out Match
 	if err := c.get(ctx, "/matches/"+strconv.FormatInt(matchID, 10), nil, &out); err != nil {
@@ -159,7 +159,7 @@ func (c *Client) GetMatchScore(ctx context.Context, matchID int64) (*Score, erro
 	return &out, nil
 }
 
-// ListMatchEvents returns a match's events, newest first. PRO — below that it
+// ListMatchEvents returns a match's events, newest first. ULTRA. Below that it
 // returns [ErrUpgradeRequired].
 func (c *Client) ListMatchEvents(ctx context.Context, matchID int64, params ListParams) (*Page[Event], error) {
 	q := url.Values{}
@@ -210,8 +210,8 @@ func (c *Client) GetPlayer(ctx context.Context, playerID int64) (*Player, error)
 	return &out, nil
 }
 
-// ListMarkets returns the match-winner market or markets for a match. PRO —
-// below that it returns [ErrUpgradeRequired].
+// ListMarkets returns the match-winner market or markets for a match. ULTRA.
+// Below that it returns [ErrUpgradeRequired].
 //
 // The markets carry no price ticks; use [Client.GetMarketPrices] for those.
 func (c *Client) ListMarkets(ctx context.Context, matchID int64) (*Page[Market], error) {
@@ -225,7 +225,7 @@ func (c *Client) ListMarkets(ctx context.Context, matchID int64) (*Page[Market],
 }
 
 // GetMarketPrices returns a match's market with its recent price ticks per
-// side, newest first. PRO — below that it returns [ErrUpgradeRequired].
+// side, newest first. ULTRA. Below that it returns [ErrUpgradeRequired].
 //
 // Only [ListParams.Limit] is honoured here; the endpoint takes no offset.
 func (c *Client) GetMarketPrices(ctx context.Context, matchID int64, params ListParams) (*Market, error) {
@@ -497,7 +497,7 @@ func (c *Client) GetArchiveCareer(ctx context.Context, name string) (*ArchiveCar
 // modes. See that method for the mode rules.
 type RankingsParams struct {
 	// Player selects the per-player mode (ULTRA): point-in-time records for
-	// these player ids, up to 50. Leave it empty for the listing mode (PRO).
+	// these player ids, up to 50. Leave it empty for the listing mode (ULTRA).
 	Player []int64
 
 	// AsOf asks for the newest record effective ON OR BEFORE this date,
@@ -518,9 +518,9 @@ type RankingsParams struct {
 // other ranking field in this API is the player's CURRENT value joined at
 // read time — this endpoint is the point-in-time answer.
 //
-// It has TWO modes with different tiers:
+// It has TWO modes, both ULTRA:
 //
-//   - Listing (PRO): leave Player empty and name exactly one System. Returns
+//   - Listing (ULTRA): leave Player empty and name exactly one System. Returns
 //     the full published table in rank order, the newest week at or before
 //     AsOf. Rows carry [RankingRecord.PlayerName] as published and a nil
 //     [RankingRecord.PlayerID] for players outside the roster, so the table
@@ -528,7 +528,7 @@ type RankingsParams struct {
 //   - Per-player (ULTRA): set Player ids. Returns, per system, the newest
 //     record effective on or before AsOf for each player.
 //
-// Below the mode's tier it returns [ErrUpgradeRequired]. Read
+// Below ULTRA it returns [ErrUpgradeRequired]. Read
 // [RankingsMeta.Coverage] before trusting an empty result — ITF and UTR
 // history begins 2026-07-29 and cannot be reconstructed earlier.
 func (c *Client) ListRankings(ctx context.Context, params RankingsParams) (*RankingsPage, error) {
@@ -704,8 +704,8 @@ type HistoryPackagesParams struct {
 }
 
 // ListHistoryPackages returns the pre-built monthly bulk packages, newest
-// period first. PRO, or a package subscription — the tape kind's floor;
-// rally and rankings kinds and the year listing are gated as described on
+// period first. ULTRA, or a package subscription, for the tape kind. Rally
+// and rankings kinds and the year listing are gated as described on
 // [HistoryPackagesParams].
 //
 // Coverage is not a contiguous run of months and is still being extended
@@ -834,7 +834,7 @@ type MatchPricesParams struct {
 
 // ListMatchPrices returns the bare recent price ticks of a match's mapped
 // match-winner market, newest first — no market wrapper, which makes it the
-// lightest polling read for prices. PRO — below that it returns
+// lightest polling read for prices. ULTRA. Below that it returns
 // [ErrUpgradeRequired], and [ErrNotFound] when the match has no mapped
 // market.
 //
@@ -909,7 +909,7 @@ func (c *Client) DownloadHistoryPackage(ctx context.Context, period string, kind
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		apiErr := c.apiError(resp, path, q, endpoint, rl)
+		apiErr := c.apiError(resp, path, endpoint, rl)
 		resp.Body.Close()
 		return nil, apiErr
 	}

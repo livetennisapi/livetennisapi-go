@@ -18,7 +18,7 @@ import (
 
 const (
 	// Version is this client's version, reported in the User-Agent.
-	Version = "1.3.1"
+	Version = "1.3.2"
 
 	// DefaultBaseURL is the production API root.
 	DefaultBaseURL = "https://api.livetennisapi.com/api/public/v1"
@@ -253,7 +253,7 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 		}
 
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err := c.apiError(resp, path, query, endpoint, rl)
+			err := c.apiError(resp, path, endpoint, rl)
 			resp.Body.Close()
 			return err
 		}
@@ -305,21 +305,22 @@ func decode(body io.Reader, out any) error {
 }
 
 // apiError builds the error for a non-2xx response.
-func (c *Client) apiError(resp *http.Response, path string, query url.Values, endpoint string, rl RateLimit) error {
+func (c *Client) apiError(resp *http.Response, path, endpoint string, rl RateLimit) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 
 	// Only a string code is usable. An {"error": null} body, or a body that is
 	// not JSON at all, must fall through to the status text rather than
 	// surface as "null" — the same rule the Python and JS clients apply.
 	var payload struct {
-		Error      string   `json:"error"`
-		Detail     string   `json:"detail"`
-		Allowed    []string `json:"allowed"`
-		Candidates []string `json:"candidates"`
-		Scope      string   `json:"scope"`
-		LimitDay   *int     `json:"limit_per_day"`
-		ResetsAt   string   `json:"resets_at"`
-		RetryEpoch *int64   `json:"retry_at_epoch"`
+		Error       string   `json:"error"`
+		Detail      string   `json:"detail"`
+		Allowed     []string `json:"allowed"`
+		Candidates  []string `json:"candidates"`
+		Scope       string   `json:"scope"`
+		LimitDay    *int     `json:"limit_per_day"`
+		ResetsAt    string   `json:"resets_at"`
+		RetryEpoch  *int64   `json:"retry_at_epoch"`
+		UpgradeTier string   `json:"upgrade_tier"`
 	}
 	_ = json.Unmarshal(body, &payload)
 
@@ -345,7 +346,13 @@ func (c *Client) apiError(resp *http.Response, path string, query url.Values, en
 		Candidates:    payload.Candidates,
 	}
 	if resp.StatusCode == http.StatusForbidden {
-		apiErr.RequiredTier = requiredTierFor(path, query)
+		// The plan the API names wins. The path table is only the fallback
+		// for a body that names none.
+		apiErr.UpgradeTier = tierFromBody(payload.UpgradeTier)
+		apiErr.RequiredTier = apiErr.UpgradeTier
+		if apiErr.RequiredTier == "" {
+			apiErr.RequiredTier = requiredTierFor(path)
+		}
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		// The three 429 shapes: the per-minute window (bare rate_limited),

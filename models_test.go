@@ -614,7 +614,7 @@ func TestRecordedMatchDetailOmitsGatedEmbeds(t *testing.T) {
 		t.Errorf("ID = %d, want 21635", match.ID)
 	}
 	if match.Market != nil {
-		t.Error("Market should be absent below PRO")
+		t.Error("Market should be absent below ULTRA")
 	}
 	if match.Analysis != nil {
 		t.Error("Analysis should be absent below ULTRA")
@@ -636,7 +636,7 @@ func TestRecordedHealth(t *testing.T) {
 	}
 }
 
-// --- synthetic fixtures: PRO/ULTRA payloads a FREE key cannot record --------
+// --- synthetic fixtures: BASIC/ULTRA payloads a FREE key cannot record ------
 
 func TestSyntheticMarketAndAnalysisDecoding(t *testing.T) {
 	t.Run("market prices", func(t *testing.T) {
